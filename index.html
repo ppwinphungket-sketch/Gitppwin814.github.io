@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamPro </title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@200;300;400;500&display=swap');
+        :root { --primary: #3b82f6; --bg-dark: #05070a; --panel: #0d1117; }
+        
+        body { 
+            font-family: 'Kanit', sans-serif; 
+            background: var(--bg-dark); 
+            color: #e2e8f0; 
+            overflow: hidden;
+            font-size: 14px; /* เพิ่มขนาดพื้นฐานจากเดิม */
+        }
+
+        /* Glassmorphism Button Style */
+        .glass-btn {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }
+        .glass-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: translateY(-1px);
+        }
+
+        /* UI Structure */
+        .glass-header { 
+            background: rgba(13, 17, 23, 0.95); 
+            backdrop-filter: blur(10px); 
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05); 
+        }
+        .side-panel { 
+            background: var(--panel); 
+            border: 1px solid rgba(255, 255, 255, 0.05); 
+            border-radius: 20px; 
+            overflow: hidden; 
+        }
+        .player-frame { 
+            border-radius: 20px; 
+            background: #000; 
+            box-shadow: 0 10px 40px -10px rgba(0,0,0,1); 
+            border: 1px solid rgba(255, 255, 255, 0.05); 
+        }
+        
+        .custom-scroll::-webkit-scrollbar { width: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 10px; }
+        
+        .channel-item { 
+            border-radius: 12px; 
+            transition: 0.2s; 
+            margin-bottom: 5px; 
+            border-left: 4px solid transparent; 
+        }
+        .channel-item:hover { background: rgba(59, 130, 246, 0.1); transform: translateX(3px); }
+        .active-channel { background: rgba(59, 130, 246, 0.2) !important; border-left-color: var(--primary); }
+
+        .tab-btn { padding: 12px; font-size: 14px; flex: 1; text-align: center; cursor: pointer; opacity: 0.4; transition: 0.2s; border-bottom: 2px solid transparent; }
+        .tab-btn.active { opacity: 1; color: var(--primary); border-bottom-color: var(--primary); }
+
+        video { border-radius: 20px; transition: filter 0.1s ease; }
+
+        /* Compact Search Box (No Icon) */
+        #search-box {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 8px 16px;
+            font-size: 14px;
+            width: 250px;
+            transition: all 0.3s;
+        }
+        #search-box:focus {
+            border-color: var(--primary);
+            background: rgba(255, 255, 255, 0.07);
+            outline: none;
+            width: 300px;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col p-0 m-0">
+
+    <!-- Header -->
+    <header class="h-16 glass-header flex items-center justify-between px-6 z-50">
+        <div class="flex items-center gap-4">
+            <div class="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/30">
+                <i class="fa-solid fa-play text-white text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold text-white tracking-wider uppercase">Pro<span class="text-blue-500">Stream</span></h1>
+                <p class="text-[9px] uppercase tracking-[0.3em] text-slate-500 font-bold">Ultra Vision v10</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-6">
+            <!-- Search Box (Minimal - No Icon) -->
+            <input type="text" id="search-box" placeholder="ค้นหาช่องที่คุณต้องการ...">
+            
+            <!-- Glass Upload Button -->
+            <label for="file-upload" class="glass-btn cursor-pointer text-white px-6 py-2 rounded-xl text-sm font-medium flex items-center gap-2">
+                <i class="fa-solid fa-cloud-arrow-up text-blue-400"></i> อัปโหลด M3U
+            </label>
+            <input type="file" id="file-upload" accept=".m3u,.m3u8" hidden>
+
+            <div id="clock" class="text-3xl font-light text-blue-400 border-l border-white/10 pl-6 ml-2">00:00</div>
+        </div>
+    </header>
+
+    <!-- Main Content Layout -->
+    <div class="flex flex-1 overflow-hidden p-3 gap-3">
+        
+        <!-- Left Sidebar -->
+        <aside class="w-72 side-panel flex flex-col shadow-xl">
+            <div class="p-4 flex justify-between items-center border-b border-white/5 bg-white/2">
+                <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">รายการช่อง</span>
+                <span id="total-badge" class="text-xs text-blue-400 font-mono font-bold">0 CH</span>
+            </div>
+            <div id="channel-list" class="flex-1 custom-scroll overflow-y-auto pt-3 px-2">
+                <div class="text-center py-20 opacity-10"><i class="fa-solid fa-list text-5xl"></i></div>
+            </div>
+        </aside>
+
+        <!-- Center Player Area -->
+        <main class="flex-1 flex flex-col gap-3">
+            <div class="player-frame flex-1 relative overflow-hidden">
+                <video id="video" class="w-full h-full" controls playsinline></video>
+                <div id="placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-[#05070a] z-10 pointer-events-none transition-opacity duration-500">
+                    <div class="w-20 h-20 bg-slate-900/50 rounded-full flex items-center justify-center mb-6 border border-white/5">
+                        <i class="fa-solid fa-circle-play text-slate-800 text-5xl"></i>
+                    </div>
+                    <p class="text-slate-500 text-xs uppercase tracking-[0.5em] font-light">กรุณาเลือกช่องรายการ</p>
+                </div>
+            </div>
+            
+            <!-- Info Bar -->
+            <div class="h-10 side-panel flex items-center px-5 justify-between bg-slate-900/30">
+                <div id="now-playing" class="text-sm text-slate-400 font-light italic">Standby...</div>
+                <div class="flex items-center gap-3">
+                    <span id="status-dot" class="w-2.5 h-2.5 bg-slate-700 rounded-full"></span>
+                    <span id="status-text" class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">System Offline</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- Right Sidebar (Management) -->
+        <aside class="w-72 side-panel flex flex-col shadow-xl">
+            <div class="flex bg-slate-900/50 border-b border-white/5">
+                <div class="tab-btn active" data-tab="fav" title="รายการโปรด"><i class="fa-solid fa-star text-sm"></i></div>
+                <div class="tab-btn" data-tab="hist" title="ประวัติการดู"><i class="fa-solid fa-history text-sm"></i></div>
+                <div class="tab-btn" data-tab="settings" title="ปรับแต่งภาพ"><i class="fa-solid fa-sliders text-sm"></i></div>
+            </div>
+            
+            <div id="tab-content" class="flex-1 flex flex-col overflow-hidden">
+                <div id="fav-list" class="flex-1 custom-scroll overflow-y-auto p-2"></div>
+                <div id="hist-list" class="flex-1 custom-scroll overflow-y-auto p-2 hidden"></div>
+                
+                <!-- Video Settings -->
+                <div id="settings-panel" class="flex-1 p-5 hidden flex flex-col gap-6">
+                    <h3 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 border-b border-white/5 pb-2">Image Processing</h3>
+                    
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-xs text-slate-400"><span>Brightness</span><span id="val-br">100%</span></div>
+                        <input type="range" id="range-br" min="0" max="200" value="100" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-xs text-slate-400"><span>Contrast</span><span id="val-ct">100%</span></div>
+                        <input type="range" id="range-ct" min="0" max="200" value="100" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-xs text-slate-400"><span>Saturation</span><span id="val-st">100%</span></div>
+                        <input type="range" id="range-st" min="0" max="200" value="100" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <button id="reset-filters" class="mt-4 text-xs bg-white/5 hover:bg-white/10 text-slate-300 py-3 rounded-xl transition border border-white/10 uppercase font-bold tracking-widest">
+                        Reset Defaults
+                    </button>
+                </div>
+            </div>
+
+            <div id="fav-footer" class="p-4 border-t border-white/5 bg-white/2 flex gap-3">
+                <button onclick="exportFavorites()" class="flex-1 text-[10px] bg-blue-500/10 hover:bg-blue-600 text-blue-400 hover:text-white py-2.5 rounded-xl transition font-bold uppercase tracking-wider">Export</button>
+                <button onclick="clearAllFavorites()" class="flex-1 text-[10px] bg-red-500/10 hover:bg-red-600 text-red-500 hover:text-white py-2.5 rounded-xl transition font-bold uppercase tracking-wider">Clear All</button>
+            </div>
+        </aside>
+
+    </div>
+
+    <script>
+        const $ = (s) => document.querySelector(s);
+        const $$ = (s) => document.querySelectorAll(s);
+
+        let state = {
+            channels: [],
+            favorites: JSON.parse(localStorage.getItem('pro_v10_favs')) || [],
+            history: JSON.parse(localStorage.getItem('pro_v10_hist')) || [],
+            filters: JSON.parse(localStorage.getItem('pro_v10_filters')) || { br: 100, ct: 100, st: 100 }
+        };
+
+        const video = $('#video');
+        let hls = new Hls();
+
+        function updateClock() {
+            $('#clock').textContent = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false });
+        }
+        setInterval(updateClock, 1000); updateClock();
+
+        function applyFilters() {
+            const { br, ct, st } = state.filters;
+            video.style.filter = `brightness(${br}%) contrast(${ct}%) saturate(${st}%)`;
+            $('#val-br').textContent = br + '%'; $('#range-br').value = br;
+            $('#val-ct').textContent = ct + '%'; $('#range-ct').value = ct;
+            $('#val-st').textContent = st + '%'; $('#range-st').value = st;
+            localStorage.setItem('pro_v10_filters', JSON.stringify(state.filters));
+        }
+
+        ['br', 'ct', 'st'].forEach(f => {
+            $(`#range-${f}`).addEventListener('input', (e) => {
+                state.filters[f] = e.target.value;
+                applyFilters();
+            });
+        });
+
+        $('#reset-filters').addEventListener('click', () => {
+            state.filters = { br: 100, ct: 100, st: 100 };
+            applyFilters();
+        });
+
+        $('#file-upload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => parseM3U(ev.target.result);
+            reader.readAsText(file);
+        });
+
+        function parseM3U(content) {
+            const lines = content.split('\n');
+            state.channels = [];
+            let current = null;
+            lines.forEach(line => {
+                line = line.trim();
+                if (line.startsWith('#EXTINF:')) {
+                    const name = line.split(',').pop().trim();
+                    const logo = line.match(/tvg-logo="([^"]+)"/);
+                    const group = line.match(/group-title="([^"]+)"/);
+                    current = { name, logo: logo ? logo[1] : null, group: group ? group[1] : 'ทั่วไป' };
+                } else if (line.startsWith('http')) {
+                    if (current) {
+                        current.url = line;
+                        state.channels.push(current);
+                        current = null;
+                    }
+                }
+            });
+            $('#total-badge').textContent = state.channels.length;
+            renderAll();
+        }
+
+        function playChannel(ch, el) {
+            $$('.channel-item').forEach(i => i.classList.remove('active-channel'));
+            if(el) el.closest('.channel-item').classList.add('active-channel');
+            $('#placeholder').classList.add('hidden');
+            $('#now-playing').textContent = `กำลังชม: ${ch.name}`;
+
+            if (hls) hls.destroy();
+            if (ch.url.includes('.m3u8') && Hls.isSupported()) {
+                hls = new Hls(); hls.loadSource(ch.url); hls.attachMedia(video);
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    video.play();
+                    $('#status-dot').className = "w-2.5 h-2.5 bg-green-500 rounded-full shadow-[0_0_10px_#22c55e]";
+                    $('#status-text').textContent = "Live Streaming";
+                });
+            } else { 
+                video.src = ch.url; video.play(); 
+                $('#status-text').textContent = "Native Playing";
+            }
+
+            state.history = [ch, ...state.history.filter(i => i.url !== ch.url)].slice(0, 20);
+            localStorage.setItem('pro_v10_hist', JSON.stringify(state.history));
+            renderList('#hist-list', state.history);
+            applyFilters();
+        }
+
+        function renderAll() {
+            renderList('#channel-list', state.channels);
+            renderList('#fav-list', state.favorites, true);
+            renderList('#hist-list', state.history);
+        }
+
+        function renderList(selector, data, isFavTab = false) {
+            const container = $(selector);
+            container.innerHTML = '';
+            if (!data.length) { container.innerHTML = `<div class="text-center py-20 text-slate-700 text-xs italic">ไม่มีข้อมูล</div>`; return; }
+
+            data.forEach((ch, index) => {
+                const isSaved = state.favorites.some(f => f.url === ch.url);
+                const div = document.createElement('div');
+                div.className = `channel-item p-3 flex items-center justify-between cursor-pointer`;
+                div.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden flex-1" onclick="playChannel(${JSON.stringify(ch).replace(/"/g, '&quot;')}, this)">
+                        <div class="w-10 h-10 bg-slate-800 rounded-xl flex-shrink-0 flex items-center justify-center overflow-hidden border border-white/5">
+                            ${ch.logo ? `<img src="${ch.logo}" class="w-full h-full object-contain" loading="lazy">` : `<i class="fa-solid fa-tv text-[10px] opacity-20"></i>`}
+                        </div>
+                        <div class="truncate">
+                            <p class="text-[14px] font-medium text-slate-200 truncate group-hover:text-blue-400 transition-colors">${ch.name}</p>
+                            <p class="text-[9px] text-slate-500 font-bold uppercase tracking-widest">${ch.group || 'LIVE'}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        ${isFavTab ? `<button onclick="moveFav(${index}, -1)" class="p-1 opacity-20 hover:opacity-100 text-white"><i class="fa-solid fa-angle-up text-xs"></i></button><button onclick="moveFav(${index}, 1)" class="p-1 opacity-20 hover:opacity-100 text-white"><i class="fa-solid fa-angle-down text-xs"></i></button>` : ''}
+                        <button onclick="toggleFavorite(event, ${JSON.stringify(ch).replace(/"/g, '&quot;')})" class="p-2 transition-transform hover:scale-125"><i class="fa-${isSaved ? 'solid' : 'regular'} fa-star text-xs ${isSaved ? 'text-yellow-500' : 'text-slate-700'}"></i></button>
+                    </div>`;
+                container.appendChild(div);
+            });
+        }
+
+        function toggleFavorite(e, ch) {
+            e.stopPropagation();
+            const idx = state.favorites.findIndex(f => f.url === ch.url);
+            if (idx > -1) state.favorites.splice(idx, 1);
+            else state.favorites.push(ch);
+            localStorage.setItem('pro_v10_favs', JSON.stringify(state.favorites));
+            renderAll();
+        }
+
+        function moveFav(index, dir) {
+            const newPos = index + dir;
+            if (newPos >= 0 && newPos < state.favorites.length) {
+                [state.favorites[index], state.favorites[newPos]] = [state.favorites[newPos], state.favorites[index]];
+                localStorage.setItem('pro_v10_favs', JSON.stringify(state.favorites));
+                renderAll();
+            }
+        }
+
+        function clearAllFavorites() {
+            if (confirm("คุณต้องการล้างรายการโปรดทั้งหมดหรือไม่?")) { state.favorites = []; localStorage.setItem('pro_v10_favs', "[]"); renderAll(); }
+        }
+
+        function exportFavorites() {
+            let m3u = "#EXTM3U\n" + state.favorites.map(f => `#EXTINF:-1 tvg-logo="${f.logo || ''}" group-title="${f.group || ''}",${f.name}\n${f.url}`).join('\n');
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([m3u], {type:'text/plain'})); a.download = 'favorites.m3u'; a.click();
+        }
+
+        $$('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.tab;
+                $$('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                $('#fav-list').classList.toggle('hidden', target !== 'fav');
+                $('#hist-list').classList.toggle('hidden', target !== 'hist');
+                $('#settings-panel').classList.toggle('hidden', target !== 'settings');
+                $('#fav-footer').classList.toggle('hidden', target !== 'fav');
+            });
+        });
+
+        $('#search-box').addEventListener('input', (e) => {
+            const term = e.target.value.toLowerCase();
+            const filtered = state.channels.filter(c => c.name.toLowerCase().includes(term));
+            renderList('#channel-list', filtered);
+        });
+
+        applyFilters();
+        renderAll();
+    </script>
+</body>
+</html>
